@@ -152,13 +152,19 @@ if(window.supabase && SUPABASE_URL && SUPABASE_ANON_KEY){
    ============================================================ */
 function convertCard(row, userId){
   const status = row.status != null ? String(row.status) : 'unread';
+  /* posted_at は移行元では自由文の場合がある（例「収録：第3弾（記事 2026-12-04）」）。
+     日時に解釈できる値だけ posted_at へ入れ、解釈できない原文は posted_label に
+     そのまま保持する（移行元データの忠実な移行のため。2026-12-17 実測で判明）。 */
+  const rawPosted = row.posted_at != null ? String(row.posted_at) : null;
+  const postedIsDate = rawPosted != null && !Number.isNaN(new Date(rawPosted).getTime());
   return {
     user_id: userId,
     source_id: row.source_id != null ? row.source_id : null,
     post_id: row.post_id != null ? String(row.post_id) : '',
     title: row.title != null ? String(row.title) : '',
     author: row.author != null ? String(row.author) : '',
-    posted_at: row.posted_at != null ? row.posted_at : null,
+    posted_at: postedIsDate ? rawPosted : null,
+    posted_label: postedIsDate ? null : (rawPosted != null ? rawPosted : (row.posted_label != null ? String(row.posted_label) : null)),
     likes: Number.isFinite(+row.likes) ? Math.trunc(+row.likes) : 0,
     bookmarks: Number.isFinite(+row.bookmarks) ? Math.trunc(+row.bookmarks) : 0,
     content: row.content != null ? String(row.content) : '',

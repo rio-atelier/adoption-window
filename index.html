@@ -450,7 +450,7 @@ function cardHtml(cd){
   h += '<div class="cmeta"><span class="cno">No. ' + esc(cd.source_id != null ? cd.source_id : '―') + '</span>'
     + (cd.language ? '<span class="clang">' + esc(cd.language) + '</span>' : '')
     + '<span>' + esc(formatReportDate(cd.report_date)) + ' の報告</span>'
-    + '<span>｜</span><span>' + esc(formatPostedAt(cd.posted_at)) + ' 投稿</span>'
+    + '<span>｜</span><span>' + esc(cd.posted_at ? formatPostedAt(cd.posted_at) + ' 投稿' : (cd.posted_label || '')) + '</span>'
     + '<span class="cnums"><span>いいね <b>' + esc(cd.likes) + '</b></span><span>ブックマーク <b>' + esc(cd.bookmarks) + '</b></span></span></div>';
   h += '<p class="ctitle">' + esc(cd.title) + '</p>';
   h += '<p class="cauthor">' + esc(cd.author) + '</p>';
