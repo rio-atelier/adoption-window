@@ -275,7 +275,7 @@ async function importData(userId){
     if(row.source_id == null){ addError('変換スキップ（' + (i + 1) + '行目）: source_id がありません'); return; }
     if(!row.post_id){ addError('変換スキップ（' + (i + 1) + '行目）: post_id が空です'); return; }
     if(!row.title){ addError('変換スキップ（' + (i + 1) + '行目）: title が空です'); return; }
-    if(!row.posted_at){ addError('変換スキップ（' + (i + 1) + '行目）: posted_at がありません'); return; }
+    if(!row.posted_at && !row.posted_label){ addError('変換スキップ（' + (i + 1) + '行目）: posted_at がありません'); return; }
     if(!row.report_date){ addError('変換スキップ（' + (i + 1) + '行目）: report_date がありません'); return; }
     if(!row.source_url){ addError('変換スキップ（' + (i + 1) + '行目）: source_url が空です'); return; }
     if(!VALID_STATUS.includes(row.status)){ addError('変換スキップ（' + (i + 1) + '行目）: status が不正です（' + row.status + '）'); return; }
