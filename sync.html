@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Muse採用窓口 新規カード同期ツール（常設）</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Zen Maru Gothic","Hiragino Maru Gothic ProN","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;background:linear-gradient(180deg,#FFFFFF 0%,#F3F7FD 100%);color:#53627F;min-height:100vh}
+  .wrap{max-width:640px;margin:0 auto;padding:24px 14px 60px}
+  h1{font-size:20px;margin:0 0 4px}
+  .sub{font-size:12px;color:#8995AA;margin:0 0 16px;line-height:1.7}
+  .card{background:#FEFBFF;border:1.5px solid #D5DBF5;border-radius:16px;padding:14px 16px;margin-bottom:14px}
+  .label{font-size:14px;font-weight:700;margin:0 0 8px}
+  .note{font-size:12px;color:#8995AA;line-height:1.8}
+  .err{font-size:13px;color:#A8556F;line-height:1.7;white-space:pre-wrap}
+  .ok{color:#3E7C4F;font-weight:700}
+  .bad{color:#A8556F;font-weight:700}
+  input[type=email],input[type=password]{width:100%;padding:11px 12px;border:1px solid #DFE6F2;border-radius:12px;font-family:inherit;font-size:16px;margin-bottom:10px;color:#53627F}
+  input[type=file]{font-family:inherit;font-size:13px;margin:4px 0 10px}
+  button{font-family:inherit;min-height:44px;padding:0 22px;border-radius:22px;background:linear-gradient(180deg,#CDDDF7 0%,#AEC6EF 42%,#91ACDF 100%);color:#fff;border:1px solid rgba(130,158,210,.6);font-weight:700;font-size:14px;cursor:pointer}
+  button:disabled{background:#DFE6F2;color:#93A1BC;cursor:default}
+  button.ghost{background:#fff;color:#3D4E78;border:1px solid #B9CBEA;min-height:36px;font-size:13px;padding:0 16px}
+  .hidden{display:none!important}
+  progress{width:100%;height:18px}
+  #log{font-size:12px;line-height:1.8;white-space:pre-wrap;word-break:break-all;max-height:300px;overflow:auto;background:#F3F7FD;border-radius:10px;padding:10px 12px}
+  .summary{font-size:16px;font-weight:700;line-height:1.9}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Muse採用窓口 新規カード同期ツール</h1>
+  <p class="sub">常設の同期用ページです（収集パイプライン方式 (a)：毎朝の収集は現行スペースへ従来どおり入り、ここではその新規カードだけを Webアプリへ追加します）。<br>
+  この同期は<strong>新規追加のみ</strong>です。post_id が既に登録されているカードは<strong>一切変更しません</strong>（Webアプリ側で付けた仕分け状態や編集内容を守るため）。同じファイルで何度実行しても安全です（冪等）。<br>
+  settings は同期対象ではありません（ファイルに含まれていても無視します）。<br>
+  <strong>同期中は同じブラウザでアプリ本体や他のタブを開かないでください（セッションの競合防止）。</strong>このページは実行前・検証前にセッションの実効性を確認し、失効していたら実行を止めて再ログインを案内します。</p>
+
+  <!-- ログイン -->
+  <div class="card" id="viewAuth">
+    <p class="label">ログイン</p>
+    <p class="note">Muse採用窓口アプリと同じアカウントでログインしてください。すでにアプリ側でログイン済みの場合、この画面は表示されません（セッションは家計簿方式の保存から復元されます）。</p>
+    <input type="email" id="authEmail" placeholder="メールアドレス" autocomplete="email">
+    <input type="password" id="authPass" placeholder="パスワード" autocomplete="current-password">
+    <button id="authSignIn" type="button">ログイン</button>
+    <p class="err" id="authMsg"></p>
+  </div>
+
+  <!-- 同期UI -->
+  <div class="card hidden" id="viewTool">
+    <p class="label">同期データの選択</p>
+    <p class="note">ログイン中: <span id="userInfo"></span> <button class="ghost" id="authSignOut" type="button">ログアウト</button></p>
+    <p class="note">セッション状態: <span id="sessionStatus">未確認</span></p>
+    <p class="note">「ログイン中」の表示は端末に残ったユーザー情報で出ることがあり、実際の認証が失効していても変わりません。実行前に必ず上のセッション状態が「有効」であることを確認してください。</p>
+    <p class="label" style="font-size:13px">収集結果JSON（{"cards":[...]} 形式。新規分だけでも全件でも可）</p>
+    <input type="file" id="fileSync" accept=".json,application/json">
+    <p class="note" id="infoSync"></p>
+    <button id="btnStart" type="button" disabled>同期を開始する</button>
+    <p class="err" id="toolMsg"></p>
+  </div>
+
+  <!-- 進捗 -->
+  <div class="card hidden" id="viewProgress">
+    <p class="label">進捗</p>
+    <p class="note" id="progressText">待機中</p>
+    <progress id="progressBar" value="0" max="100"></progress>
+    <div id="log"></div>
+  </div>
+
+  <!-- 結果 -->
+  <div class="card hidden" id="viewResult">
+    <p class="label">結果</p>
+    <p class="summary" id="summaryArea"></p>
+    <div id="verifyArea"></div>
+    <p class="label" style="font-size:13px;margin-top:14px">エラー一覧（<span id="errCount">0</span>件）</p>
+    <p class="err" id="errList">なし</p>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+/* ============================================================
+   CONFIG — index.html と同一（家計簿・レシピと同一プロジェクト、publishable key は公開キー）
+   ============================================================ */
+const SUPABASE_URL = "https://hydseptrtohtsztgpyti.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_bXn_JSST8lKaN1lYHzzxWw_KxjJAFg1";
+const BATCH_SIZE = 20;   /* 本文が大きいカードがあるため小さめに刻む */
+const VALID_STATUS = ['unread', 'read', 'considering', 'adopted', 'done'];
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ============================================================
+   認証ストレージ — index.html / 家計簿・レシピから複製
+   （DB名 'ledger-app' / ストア 'kv'、セッションキーは既定のまま）
+   ============================================================ */
+const idbStore = {
+  db: null,
+  open(){ return new Promise((res, rej) => {
+    if(this.db) return res(this.db);
+    const rq = indexedDB.open('ledger-app', 1);
+    rq.onupgradeneeded = () => { rq.result.createObjectStore('kv'); };
+    rq.onsuccess = () => { this.db = rq.result; res(this.db); };
+    rq.onerror = () => rej(rq.error);
+  }); },
+  async getItem(key){
+    try{ const db = await this.open();
+      const v = await new Promise((res, rej) => { const rq = db.transaction('kv').objectStore('kv').get(key); rq.onsuccess = () => res(rq.result || null); rq.onerror = () => rej(rq.error); });
+      if(v != null) return v;
+    }catch(e){}
+    try{ return localStorage.getItem(key); }catch(e){ return null; }
+  },
+  async setItem(key, value){
+    try{ localStorage.setItem(key, value); }catch(e){}
+    try{ const db = await this.open();
+      await new Promise((res, rej) => { const rq = db.transaction('kv','readwrite').objectStore('kv').put(value, key); rq.onsuccess = () => res(); rq.onerror = () => rej(rq.error); });
+    }catch(e){}
+  },
+  async removeItem(key){
+    try{ localStorage.removeItem(key); }catch(e){}
+    try{ const db = await this.open();
+      await new Promise((res, rej) => { const rq = db.transaction('kv','readwrite').objectStore('kv').delete(key); rq.onsuccess = () => res(); rq.onerror = () => rej(rq.error); });
+    }catch(e){}
+  }
+};
+let sb = null, sbUser = null;
+if(window.supabase && SUPABASE_URL && SUPABASE_ANON_KEY){
+  sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { storage: idbStore, persistSession: true, autoRefreshToken: true } });
+}
+
+/* ============================================================
+   フィールドマッピング（import.html と同一形式）
+   consultation_pending / consultation_error / consultation_started_at は
+   同期対象外のため一切含めない（仕様 第5章 §6.2）。
+   ============================================================ */
+function convertCard(row, userId){
+  const status = row.status != null ? String(row.status) : 'unread';
+  return {
+    user_id: userId,
+    source_id: row.source_id != null ? row.source_id : null,
+    post_id: row.post_id != null ? String(row.post_id) : '',
+    title: row.title != null ? String(row.title) : '',
+    author: row.author != null ? String(row.author) : '',
+    posted_at: row.posted_at != null ? row.posted_at : null,
+    likes: Number.isFinite(+row.likes) ? Math.trunc(+row.likes) : 0,
+    bookmarks: Number.isFinite(+row.bookmarks) ? Math.trunc(+row.bookmarks) : 0,
+    content: row.content != null ? String(row.content) : '',
+    merits: row.merits != null ? String(row.merits) : '',
+    demerits: row.demerits != null ? String(row.demerits) : '',
+    source_url: row.source_url != null ? String(row.source_url) : '',
+    language: row.language != null ? String(row.language) : '',
+    report_date: row.report_date != null ? row.report_date : null,
+    status: status,
+    related_post_ids: Array.isArray(row.related_post_ids) ? row.related_post_ids.map(String) : [],
+    consultation_draft: row.consultation_draft != null ? String(row.consultation_draft) : null,
+    consultation_chat_id: row.consultation_chat_id != null ? String(row.consultation_chat_id) : null
+  };
+}
+
+/* ============================================================
+   状態・ログ・エラー収集
+   ============================================================ */
+let syncData = null;   // パース済みJSON全体
+const errors = [];
+function log(msg){
+  const el = $('log');
+  el.textContent += (el.textContent ? '\n' : '') + msg;
+  el.scrollTop = el.scrollHeight;
+}
+function addError(msg){ errors.push(msg); log('エラー: ' + msg); }
+function setProgress(done, total, label){
+  $('progressText').textContent = label + ' — ' + done + ' / ' + total;
+  $('progressBar').value = total > 0 ? Math.round(done / total * 100) : 0;
+}
+function refreshStartEnabled(){
+  $('btnStart').disabled = !(sbUser && syncData);
+}
+
+/* ============================================================
+   セッションの実効性チェック（import と同方針）
+   ============================================================ */
+function setSessionStatus(text, ok){
+  const el = $('sessionStatus');
+  if(!el) return;
+  el.textContent = text;
+  el.className = ok === true ? 'ok' : (ok === false ? 'bad' : '');
+}
+async function checkSession(){
+  if(!sb){ setSessionStatus('無効（接続が初期化されていません）', false); return false; }
+  setSessionStatus('確認中…', null);
+  try{
+    const r = await sb.auth.getUser();
+    if(r.error || !r.data || !r.data.user){
+      sbUser = null;
+      setSessionStatus('失効しています — 再ログインしてください', false);
+      log('セッション確認: 失効しています' + (r.error ? '（' + r.error.message + '）' : ''));
+      showAuth();
+      $('authMsg').textContent = 'セッションが失効しています。再ログインしてください。';
+      refreshStartEnabled();
+      return false;
+    }
+    sbUser = r.data.user;
+    $('userInfo').textContent = sbUser.email || sbUser.id;
+    setSessionStatus('有効（' + (sbUser.email || sbUser.id) + '／' + new Date().toLocaleTimeString('ja-JP') + ' 確認）', true);
+    refreshStartEnabled();
+    return true;
+  }catch(err){
+    sbUser = null;
+    setSessionStatus('確認できませんでした（' + (err.message || err) + '）', false);
+    refreshStartEnabled();
+    return false;
+  }
+}
+
+/* ---------- ファイル読み込み ---------- */
+$('fileSync').addEventListener('change', async e => {
+  syncData = null; $('infoSync').textContent = ''; $('toolMsg').textContent = '';
+  const f = e.target.files[0]; if(!f) { refreshStartEnabled(); return; }
+  try{
+    const data = JSON.parse(await f.text());
+    if(!data || !Array.isArray(data.cards)) throw new Error('{"cards":[...]} 形式ではありません');
+    syncData = data;
+    $('infoSync').textContent = '読み込みOK: カード ' + data.cards.length + '件（既に登録済みのものは自動でスキップされます）';
+  }catch(err){ $('toolMsg').textContent = 'JSONの読み込みに失敗しました: ' + (err.message || err); }
+  refreshStartEnabled();
+});
+
+/* ============================================================
+   同期処理（新規追加のみ）
+   重複排除は DB の unique (user_id, post_id) ＋ ignoreDuplicates で行う。
+   既存行は upsert の対象から外れるため、status や編集内容は変わらない。
+   追加件数は「投入後の総数 − 投入前の総数」で数える
+   （ignoreDuplicates では戻り値に行が返らないため）。
+   ============================================================ */
+async function countCards(){
+  const r = await sb.from('adoption_cards').select('id', { count: 'exact', head: true });
+  if(r.error) throw new Error(r.error.message);
+  return r.count || 0;
+}
+async function syncDataRun(userId){
+  const before = await countCards();
+  log('同期前の登録件数: ' + before + '件');
+  const rows = [];
+  syncData.cards.forEach((raw, i) => {
+    const row = convertCard(raw, userId);
+    if(!row.post_id){ addError('変換スキップ（' + (i + 1) + '行目）: post_id が空です'); return; }
+    if(!row.title){ addError('変換スキップ（' + (i + 1) + '行目）: title が空です'); return; }
+    if(!row.posted_at){ addError('変換スキップ（' + (i + 1) + '行目）: posted_at がありません'); return; }
+    if(!row.report_date){ addError('変換スキップ（' + (i + 1) + '行目）: report_date がありません'); return; }
+    if(!row.source_url){ addError('変換スキップ（' + (i + 1) + '行目）: source_url が空です'); return; }
+    if(!VALID_STATUS.includes(row.status)){ addError('変換スキップ（' + (i + 1) + '行目）: status が不正です（' + row.status + '）'); return; }
+    rows.push(row);
+  });
+  /* 受信ファイル内での post_id 重複は先勝ちで1件に丸める
+     （ignoreDuplicates でも結果は同じだが、受信件数の表示を正確にするため） */
+  const seenPid = new Set();
+  const uniqRows = [];
+  rows.forEach(row => { if(!seenPid.has(row.post_id)){ seenPid.add(row.post_id); uniqRows.push(row); } });
+  log('変換OK: ' + uniqRows.length + '件（受信 ' + syncData.cards.length + '件、ファイル内重複 ' + (rows.length - uniqRows.length) + '件）');
+  let done = 0;
+  for(let start = 0; start < uniqRows.length; start += BATCH_SIZE){
+    const batch = uniqRows.slice(start, start + BATCH_SIZE);
+    const r = await sb.from('adoption_cards').upsert(batch, { onConflict: 'user_id,post_id', ignoreDuplicates: true });
+    if(r.error){
+      addError('同期 upsert バッチ（' + (start + 1) + '〜' + (start + batch.length) + '件目）: ' + r.error.message);
+    }
+    done += batch.length;
+    setProgress(done, uniqRows.length, '同期中');
+    log('同期 upsert: ' + done + ' / ' + uniqRows.length);
+  }
+  const after = await countCards();
+  const added = after - before;
+  const skipped = uniqRows.length - added;
+  log('同期後の登録件数: ' + after + '件（新規追加 ' + added + '件／既存スキップ ' + skipped + '件）');
+  return { received: syncData.cards.length, converted: uniqRows.length, added: added, skipped: skipped, before: before, after: after };
+}
+
+$('btnStart').onclick = async () => {
+  if(!sbUser || !syncData) return;
+  $('btnStart').disabled = true;
+  // 押下直前にサーバー確認：失効していたら同期を開始しない
+  if(!(await checkSession())){
+    $('toolMsg').textContent = 'セッションが失効しています。同期は開始しませんでした。再ログインしてください。';
+    return;
+  }
+  $('toolMsg').textContent = '';
+  errors.length = 0;
+  $('viewProgress').classList.remove('hidden');
+  $('viewResult').classList.add('hidden');
+  $('log').textContent = '';
+  try{
+    log('同期を開始します（受信 ' + syncData.cards.length + '件、' + BATCH_SIZE + '件ずつ・新規追加のみ）');
+    const res = await syncDataRun(sbUser.id);
+    $('summaryArea').textContent = '受信 ' + res.received + '件 ／ 新規追加 ' + res.added + '件 ／ 既存スキップ ' + res.skipped + '件';
+    $('verifyArea').innerHTML = '<p class="note">登録件数: ' + res.before + '件 → ' + res.after + '件。既存カードの内容・状態は変更していません。</p>';
+    log('完了。結果の欄を確認してください。');
+  }catch(err){
+    addError('同期処理が中断しました: ' + (err.message || err));
+    $('summaryArea').textContent = '同期が中断しました。エラー一覧を確認してください（再実行しても安全です）。';
+    $('verifyArea').innerHTML = '';
+  }finally{
+    $('errCount').textContent = errors.length;
+    $('errList').textContent = errors.length ? errors.join('\n') : 'なし';
+    $('viewResult').classList.remove('hidden');
+    refreshStartEnabled();
+  }
+};
+
+/* ============================================================
+   認証（index.html と同じ流れ：セッションがあればそのまま使う）
+   ============================================================ */
+function showTool(){
+  $('viewAuth').classList.add('hidden');
+  $('viewTool').classList.remove('hidden');
+  $('userInfo').textContent = sbUser ? (sbUser.email || sbUser.id) : '';
+  refreshStartEnabled();
+}
+function showAuth(){
+  $('viewAuth').classList.remove('hidden');
+  $('viewTool').classList.add('hidden');
+}
+async function initAuth(){
+  const sess = await sb.auth.getSession();
+  sbUser = sess.data.session ? sess.data.session.user : null;
+  sb.auth.onAuthStateChange((ev, session) => {
+    sbUser = session ? session.user : null;
+    if(ev === 'SIGNED_OUT'){ setSessionStatus('未ログイン', false); showAuth(); return; }
+    if(sbUser) showTool();
+  });
+  if(sbUser){
+    showTool();
+    await checkSession();
+  } else {
+    setSessionStatus('未ログイン', false);
+    showAuth();
+  }
+}
+if(sb){
+  $('authSignIn').onclick = async () => {
+    $('authMsg').textContent = '';
+    const r = await sb.auth.signInWithPassword({ email: $('authEmail').value.trim(), password: $('authPass').value });
+    if(r.error){ $('authMsg').textContent = 'ログインできませんでした: ' + r.error.message; return; }
+    sbUser = r.data.user;
+    showTool();
+    await checkSession();
+  };
+  $('authSignOut').onclick = async () => { await sb.auth.signOut(); sbUser = null; showAuth(); };
+  initAuth().catch(e => { showAuth(); $('authMsg').textContent = '初期化に失敗しました: ' + (e.message || e); });
+} else {
+  showAuth();
+  $('authMsg').textContent = '接続の初期化に失敗しました。通信環境を確認して、ページを開き直してください。';
+}
+</script>
+</body>
+</html>
